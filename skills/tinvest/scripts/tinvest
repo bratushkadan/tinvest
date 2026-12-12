@@ -1,10 +1,3 @@
 #!/bin/sh
 set -eu
-# Resolve the checkout even when the skill directory is a symlink.
-root=$(CDPATH='' cd -P "$(dirname "$0")/../../.." && pwd -P)
-# macOS agents can write to their per-user temporary directory even when
-# the sandbox prevents Go from updating ~/Library/Caches.
-if [ -z "${GOCACHE:-}" ] && [ -n "${TMPDIR:-}" ] && [ -O "$TMPDIR" ]; then
-    export GOCACHE="${TMPDIR%/}/tinvest-go-cache"
-fi
-exec go -C "$root" run ./cmd/tinvest "$@"
+exec tinvest "$@"
