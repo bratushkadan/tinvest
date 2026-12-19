@@ -32,7 +32,8 @@ type tradeRow struct {
 
 type payoutRow struct {
 	operationRow
-	Taxes []operationRow `json:"taxes"`
+	Taxes       []operationRow `json:"taxes"`
+	Destination string         `json:"destination"`
 }
 
 type reportItems[T any] struct {
@@ -76,6 +77,12 @@ func operationTypes(command string) []tinvest.OperationType {
 		return tinvest.TradeTypes()
 	case "fees":
 		return tinvest.BrokerFeeTypes()
+	case "deposits":
+		return []tinvest.OperationType{tinvest.OperationTypeInput}
+	case "withdrawals":
+		return []tinvest.OperationType{tinvest.OperationTypeOutput}
+	case "operations":
+		return nil
 	default:
 		return nil
 	}
@@ -83,7 +90,8 @@ func operationTypes(command string) []tinvest.OperationType {
 
 func operationReport(command string, ops []tinvest.Operation, accounts ...string) (any, error) {
 	types := operationTypes(command)
-	if types == nil {
+	acceptAll := command == "operations"
+	if types == nil && !acceptAll {
 		return nil, fmt.Errorf("unknown operation report %q", command)
 	}
 
@@ -94,7 +102,7 @@ func operationReport(command string, ops []tinvest.Operation, accounts ...string
 	sums := make(map[string]*taxSums)
 	incomeTypes := tinvest.IncomeTypes()
 	for _, op := range ops {
-		if !slices.Contains(types, op.Type) {
+		if !acceptAll && !slices.Contains(types, op.Type) {
 			continue
 		}
 		currency := strings.ToUpper(strings.TrimSpace(op.Payment.Currency))
@@ -118,7 +126,12 @@ func operationReport(command string, ops []tinvest.Operation, accounts ...string
 			trades = append(trades, trade)
 		case "payouts":
 			if slices.Contains(incomeTypes, op.Type) {
-				payouts = append(payouts, payoutRow{row, make([]operationRow, 0)})
+				payout := payoutRow{
+					operationRow: row,
+					Taxes:        make([]operationRow, 0),
+					Destination:  payoutDestination(op.Type),
+				}
+				payouts = append(payouts, payout)
 				continue
 			}
 			payoutTaxes = append(payoutTaxes, row)
@@ -126,7 +139,7 @@ func operationReport(command string, ops []tinvest.Operation, accounts ...string
 		case "taxes":
 			items = append(items, row)
 			addTax(sums, currency, payment)
-		case "fees":
+		case "fees", "deposits", "withdrawals", "operations":
 			items = append(items, row)
 		}
 	}
@@ -141,6 +154,17 @@ func operationReport(command string, ops []tinvest.Operation, accounts ...string
 		return taxReport{reportItems[operationRow]{accounts, items}, formatTaxTotals(sums)}, nil
 	default:
 		return reportItems[operationRow]{accounts, items}, nil
+	}
+}
+
+func payoutDestination(kind tinvest.OperationType) string {
+	switch kind {
+	case tinvest.OperationTypeDivExt:
+		return "external"
+	case tinvest.OperationTypeDividend, tinvest.OperationTypeCoupon:
+		return "brokerage"
+	default:
+		return "unknown"
 	}
 }
 

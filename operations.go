@@ -11,6 +11,9 @@ import (
 type OperationType string
 
 const (
+	OperationTypeInput  OperationType = "OPERATION_TYPE_INPUT"
+	OperationTypeOutput OperationType = "OPERATION_TYPE_OUTPUT"
+
 	OperationTypeBuy          OperationType = "OPERATION_TYPE_BUY"
 	OperationTypeSell         OperationType = "OPERATION_TYPE_SELL"
 	OperationTypeBuyCard      OperationType = "OPERATION_TYPE_BUY_CARD"

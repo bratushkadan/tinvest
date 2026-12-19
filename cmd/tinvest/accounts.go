@@ -42,15 +42,24 @@ type portfolioItem struct {
 	} `json:"portfolio"`
 }
 
-func accountReport(ctx context.Context, client *tinvest.Client, command, accountID string, from, to time.Time) (any, error) {
+func accountReport(ctx context.Context, client *tinvest.Client, command, accountID string, from, to time.Time, opt historyOptions) (any, error) {
 	accounts := []namedAccount{{"selected", tinvest.Account{ID: accountID}}}
-	if accountID == "" || command == "accounts" {
+	if accountID == "" || command == "accounts" || opt.allTime || opt.kind != "" {
 		all, err := listAccounts(ctx, client)
+		if opt.kind != "" {
+			all = slices.DeleteFunc(all, func(a namedAccount) bool { return a.Type != opt.kind })
+		}
 		if err != nil || command == "accounts" {
 			return all, err
 		}
 		accounts = nil
 		for _, a := range all {
+			if accountID != "" {
+				if a.ID != accountID {
+					continue
+				}
+				a.Alias = "selected"
+			}
 			if a.Status == "ACCOUNT_STATUS_NEW" || a.AccessLevel == "ACCOUNT_ACCESS_LEVEL_NO_ACCESS" {
 				continue
 			}
@@ -73,9 +82,22 @@ func accountReport(ctx context.Context, client *tinvest.Client, command, account
 	var operations []tinvest.Operation
 	var aliases []string
 	types := operationTypes(command)
+	if command == "operations" {
+		types = opt.types
+	}
 	for _, a := range accounts {
 		aliases = append(aliases, a.Alias)
-		rows, err := client.GetOperations(ctx, a.ID, from, to, types...)
+		start, end := from, to
+		if opt.allTime {
+			start = a.OpenedDate
+			if start.IsZero() {
+				return nil, fmt.Errorf("%s: нет даты открытия", a.Alias)
+			}
+			if a.Status == "ACCOUNT_STATUS_CLOSED" && !a.ClosedDate.IsZero() && a.ClosedDate.Before(end) {
+				end = a.ClosedDate
+			}
+		}
+		rows, err := loadHistory(ctx, client, a.ID, start, end, types)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", a.Alias, err)
 		}

@@ -20,6 +20,9 @@ CLI проверяет TLS-сертификат API с помощью систе
 go run ./cmd/tinvest --help
 go run ./cmd/tinvest portfolio
 go run ./cmd/tinvest assets --query SBER
+go run ./cmd/tinvest deposits --all-time --account-type brokerage --redact-amounts
+go run ./cmd/tinvest withdrawals --all-time --account-type iis --redact-amounts
+go run ./cmd/tinvest operations --type INPUT,DIV_EXT --all-time --redact-amounts
 go run ./cmd/tinvest payouts --from 2026-01-01 --to 2026-03-31
 go run ./cmd/tinvest taxes --from 2026-01-01 --to 2026-03-31
 go run ./cmd/tinvest trades --from 2026-01-01 --to 2026-03-31
@@ -32,6 +35,10 @@ CLI выводит JSON. Обе даты включены. По умолчани
 
 - `accounts` показывает список с настоящими ID. Отчёты используют псевдонимы `account-1`, `account-2` и т. д. Нумерация зависит от состава счетов.
 - Необязательная переменная `TINVEST_ACCOUNT_ID` ограничивает отчёт одним счётом с меткой `selected`. Флаг `--all-accounts` отменяет фильтр на один запуск.
+- Для истории операций `--all-time` заменяет обе даты. CLI получает дату открытия каждого счёта через GetAccounts и читает историю до закрытия или текущего момента интервалами до 360 дней с курсорной пагинацией. Фильтр `--account-type iis` или `--account-type brokerage` работает также для accounts и portfolio. История включает доступные закрытые счета.
+- `deposits` и `withdrawals` выбирают только денежные INPUT и OUTPUT. `operations` без фильтра возвращает все типы. Флаг `--type` можно повторять и задавать списком через запятую, префикс OPERATION_TYPE_ необязателен.
+- В `payouts` поле `destination` принимает значения `external` для DIV_EXT (на карту), `brokerage` для DIVIDEND и COUPON, `unknown` для остальных выплат. Повторный взнос после внешней выплаты отражается отдельно как INPUT.
+- `--redact-amounts` в истории убирает денежные значения, цены, количества и итоги, включая вложенные налоги. Даты и идентификаторы операций остаются видимыми. `--output-file ПУТЬ` записывает JSON в новый файл с правами 0600 без вывода в stdout. Без флага скрытия файл содержит полные данные.
 - `payouts` показывает фактические выплаты и строки `taxes`, для которых однозначно определена родительская выплата на том же счёте. Налоги без такой связи попадают в `unmatchedTaxes`. Итоги включают обе группы. За пределами выбранного периода совпадения не ищутся.
 - В `taxes` итог охватывает все налоговые операции, в `payouts` только налоги по дивидендам и купонам. По каждой валюте `netPaid` равен списаниям `withheld` за вычетом зачислений `credited`. Оба отчёта могут содержать одни и те же удержания. Суммы операций передаются точными десятичными строками.
 - `assets` возвращает страницу каталога и общее число совпадений. Доступны `--limit` и `--offset`. Команды `asset`, `dividends` и `coupons` принимают идентификаторы из каталога, подробности есть в `--help`.

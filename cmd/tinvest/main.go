@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,6 +21,8 @@ const help = `Использование: tinvest <команда> [параме
   asset --id UID                                  Карточка актива
   accounts                                        Список счетов
   portfolio [--all-accounts]                      Портфель
+  deposits | withdrawals                          Денежные пополнения | выводы
+  operations [--type INPUT,DIV_EXT]               Операции по типам или все
   payouts --from ДАТА --to ДАТА [--tz ЗОНА] [--all-accounts]
                                                   Выплаты
   taxes --from ДАТА --to ДАТА [--tz ЗОНА] [--all-accounts]
@@ -35,6 +36,10 @@ const help = `Использование: tinvest <команда> [параме
   coupons --instrument UID/FIGI --from ДАТА --to ДАТА [--tz ЗОНА]
                                                   Купоны по облигации
 
+Для истории операций: --from ДАТА --to ДАТА либо --all-time (с открытия счёта).
+  --account-type brokerage|iis     Фильтр счетов, также для accounts и portfolio
+  --redact-amounts                 Скрыть суммы, цены и итоги в истории
+  --output-file ПУТЬ               Сохранить JSON в новый файл вместо stdout
 Даты в формате YYYY-MM-DD, обе границы включены. Зона по умолчанию Europe/Moscow.
 Для поиска без ограничения количества используйте --limit 0.
 Токен читается из TINVEST_TOKEN. По умолчанию отчёты охватывают все доступные счета.
@@ -51,8 +56,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, getenv func(string) string, stdout io.Writer, opts ...tinvest.Option) error {
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
+
 	showHelp := func() error {
 		_, err := fmt.Fprintln(stdout, help)
 		return err
@@ -65,6 +69,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	command := args[0]
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	var opt historyOptions
+	var output string
+	flags.StringVar(&output, "output-file", "", "новый файл JSON")
 	var query, id, fromDate, toDate, zone string
 	var limit, offset int
 	var accountScoped, needsDates, wantsHelp, allAccounts bool
@@ -81,13 +88,21 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	case "accounts":
 	case "portfolio":
 		accountScoped = true
-	case "payouts", "taxes", "trades", "fees":
+	case "operations", "deposits", "withdrawals", "payouts", "taxes", "trades", "fees":
+		if command == "operations" {
+			flags.Func("type", "типы операций", opt.addTypes)
+		}
+		flags.BoolVar(&opt.allTime, "all-time", false, "с открытия")
+		flags.BoolVar(&opt.redact, "redact-amounts", false, "скрыть суммы")
 		accountScoped, needsDates = true, true
 	case "dividends", "coupons":
 		needsDates = true
 		flags.StringVar(&id, "instrument", "", "UID или FIGI инструмента")
 	default:
 		return fmt.Errorf("неизвестная команда %q. Используйте --help", command)
+	}
+	if accountScoped || command == "accounts" {
+		flags.StringVar(&opt.kind, "account-type", "", "тип счёта")
 	}
 	if accountScoped {
 		flags.BoolVar(&allAccounts, "all-accounts", false, "все доступные счета")
@@ -118,7 +133,21 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		return errors.New("--instrument должен содержать UID или FIGI инструмента без пробелов")
 	}
 	var from, to time.Time
-	if needsDates {
+	switch opt.kind {
+	case "brokerage", "ACCOUNT_TYPE_TINKOFF":
+		opt.kind = "ACCOUNT_TYPE_TINKOFF"
+	case "iis", "ACCOUNT_TYPE_TINKOFF_IIS":
+		opt.kind = "ACCOUNT_TYPE_TINKOFF_IIS"
+	case "":
+	default:
+		return errors.New("--account-type: укажите brokerage или iis")
+	}
+	if opt.allTime {
+		if fromDate != "" || toDate != "" {
+			return errors.New("--all-time несовместим с --from и --to")
+		}
+		to = time.Now().UTC()
+	} else if needsDates {
 		var err error
 		from, to, err = dateRange(fromDate, toDate, zone)
 		if err != nil {
@@ -172,12 +201,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		}
 		result = coupons
 	default:
-		result, err = accountReport(ctx, client, command, accountID, from, to)
+		result, err = accountReport(ctx, client, command, accountID, from, to, opt)
 	}
 	if err != nil {
 		return err
 	}
-	return encoder.Encode(result)
+	return writeReport(stdout, output, result, opt.redact)
 }
 
 func validID(id string) bool {
