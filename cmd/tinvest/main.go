@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -17,6 +18,8 @@ import (
 
 const help = `Использование: tinvest <команда> [параметры]
 
+  version | --version | -v                       Версия сборки
+  portfolio-value [--as-of ДАТА] [--all-accounts]  Сумма брокерских счетов и ИИС в RUB
   assets [--query ТЕКСТ] [--limit 50] [--offset 0]   Поиск по каталогу активов
   asset --id UID                                  Карточка актива
   accounts                                        Список счетов
@@ -38,7 +41,7 @@ const help = `Использование: tinvest <команда> [параме
 
 Для истории операций: --from ДАТА --to ДАТА либо --all-time (с открытия счёта).
   --account-type brokerage|iis     Фильтр счетов, также для accounts и portfolio
-  --redact-amounts                 Скрыть суммы, цены и итоги в истории
+  --redact-amounts                 Скрыть суммы, цены и итоги в истории и portfolio-value
   --output-file ПУТЬ               Сохранить JSON в новый файл вместо stdout
 Даты в формате YYYY-MM-DD, обе границы включены. Зона по умолчанию Europe/Moscow.
 Для поиска без ограничения количества используйте --limit 0.
@@ -67,6 +70,16 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	}
 
 	command := args[0]
+	if len(args) == 1 && (command == "version" || command == "--version" || command == "-v") {
+		v := "(devel)"
+		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+			v = info.Main.Version
+		}
+		_, err := fmt.Fprintln(stdout, "tinvest", v)
+		return err
+	}
+	var asOf string
+	var dated bool
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var opt historyOptions
@@ -86,6 +99,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	case "asset":
 		flags.StringVar(&id, "id", "", "UID актива")
 	case "accounts":
+	case "portfolio-value":
+		accountScoped = true
+		flags.Func("as-of", "дата оценки по Москве", func(s string) error { asOf, dated = s, true; return nil })
+		flags.BoolVar(&opt.redact, "redact-amounts", false, "скрыть суммы")
 	case "portfolio":
 		accountScoped = true
 	case "operations", "deposits", "withdrawals", "payouts", "taxes", "trades", "fees":
@@ -155,6 +172,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		}
 	}
 
+	if dated {
+		_, end, err := dateRange(asOf, asOf, "Europe/Moscow")
+		if err != nil || !end.Before(time.Now()) {
+			return errors.New("--as-of: укажите завершившийся день YYYY-MM-DD по Москве")
+		}
+		to = end
+	}
 	var accountID string
 	if accountScoped && !allAccounts {
 		accountID = getenv("TINVEST_ACCOUNT_ID")
@@ -178,6 +202,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	}
 	var result any
 	switch command {
+	case "portfolio-value":
+		result, err = portfolioValue(ctx, client, accountID, opt.kind, to, opt.redact)
+		opt.redact = false // The valuation report omits amounts at construction time.
 	case "assets":
 		var assets []tinvest.Asset
 		assets, err = client.GetAssets(ctx)

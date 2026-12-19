@@ -12,6 +12,8 @@
 | [GetAssets](https://developer.tbank.ru/invest/api/instruments-service-get-assets) | Пустой объект, настройки API по умолчанию | Базовый каталог без фьючерсов и опционов |
 | [GetAssetBy](https://developer.tbank.ru/invest/api/instruments-service-get-asset-by) | UID актива | Карточка и связанные инструменты |
 | [GetPortfolio](https://developer.tbank.ru/invest/api/operations-service-get-portfolio) | ID счёта | Позиции и стоимость портфеля |
+| GetCandles | UID и период | Последняя дневная цена закрытия для оценки на дату |
+| BondBy, GetAccruedInterests | UID и дата | Валюта, исторический номинал и НКД |
 | [GetOperationsByCursor](https://developer.tbank.ru/invest/api/operations-service-get-operations-by-cursor) | ID счёта, интервал, фильтр типов | Все страницы исполненных операций, включая частичное исполнение |
 | [GetDividends](https://developer.tbank.ru/invest/api/instruments-service-get-dividends) | Идентификатор инструмента, интервал дат фиксации реестра | Дивиденды на одну бумагу |
 | [GetBondCoupons](https://developer.tbank.ru/invest/api/instruments-service-get-bond-coupons) | Идентификатор инструмента, интервал дат выплат | Купоны на одну облигацию |
